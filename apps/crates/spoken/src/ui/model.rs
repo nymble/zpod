@@ -259,6 +259,10 @@ impl App {
         while self.stack.len() > 1 && gone(self.screen()) {
             self.stack.pop();
         }
+        // ... and a group or a series that lost its last book ("Nothing here yet" would be a dead end)
+        while self.stack.len() > 1 && matches!(self.screen(), Screen::Groups(_) | Screen::Items(Filter::In(..))) && self.rows().is_empty() {
+            self.stack.pop();
+        }
         self.dirty = true;
     }
 
@@ -589,7 +593,7 @@ impl App {
             Screen::Chapters(_) => "Chapters".into(),
             Screen::Bookmarks(_) => "Bookmarks".into(),
             Screen::Search => "Search".into(),
-            Screen::Local => "On this ZPOD".into(),
+            Screen::Local => "Storage".into(),
             Screen::Settings => "Settings".into(),
         };
         if matches!(self.screen(), Screen::Now) {
@@ -1055,6 +1059,7 @@ mod tests {
         a.search = None;
         a.key(Key::Cross, false);
         a.stack.truncate(1);
+        a.act(Act::Open(Screen::Items(Filter::In(Group::Authors, "Monty Python".into()))));
         a.act(Act::Open(Screen::Book("mp".into())));
         let n = a.rows().len();
         a.stack.last_mut().unwrap().ls.sel = n - 1;
@@ -1062,7 +1067,7 @@ mod tests {
         assert!(a.confirm.is_some());
         a.key(Key::Ok, false);
         assert_eq!(a.lib.items.len(), 2);
-        assert_eq!(*a.screen(), Screen::Home, "the removed book's page closes");
+        assert_eq!(*a.screen(), Screen::Home, "the removed book's page closes, and so does its now-empty author page");
         assert!(a.storage.trash_bytes > 0);
         let _ = std::fs::remove_dir_all(&d);
     }

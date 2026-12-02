@@ -78,7 +78,7 @@ class Target:
         if LOCAL:
             cmd = ['rsync', '-rt', '--partial', '--exclude', '.*', src.rstrip('/') + '/', dst]
         else:
-            cmd = ['rsync', '-rt', '--partial', '--chmod=D755,F644', '--exclude', '.*', '-e', 'ssh -o BatchMode=yes', src.rstrip('/') + '/', f'{self.a.user}@{self.a.host}:{dst}']
+            cmd = ['rsync', '-rt', '--partial', '--exclude', '.*', '-e', 'ssh -o BatchMode=yes', src.rstrip('/') + '/', f'{self.a.user}@{self.a.host}:{dst}']
         for attempt in range(1, 4):
             if subprocess.run(cmd).returncode == 0:
                 return
@@ -139,8 +139,8 @@ def main():
         dst = shlex.quote(os.path.join(t.root(), rel))
         parent = shlex.quote(os.path.dirname(os.path.join(t.root(), rel)))
         # appear atomically; owned by the app user when there is one (Remove = move to trash)
-        r = t.sh(f'mkdir -p {parent} && [ ! -e {dst} ] && mv {q_stage} {dst} && '
-                 f'{{ id zpod >/dev/null 2>&1 && [ "$(id -u)" = 0 ] && chown -R zpod {shlex.quote(t.root())} || true; }}')
+        r = t.sh(f'mkdir -p {parent} && [ ! -e {dst} ] && chmod -R u=rwX,go=rX {q_stage} && mv {q_stage} {dst} && '
+                 f'{{ id zpod >/dev/null 2>&1 && [ "$(id -u)" = 0 ] && chown -R zpod {shlex.quote(t.root())} || true; }} && chmod 755 {shlex.quote(t.root())} {parent}')
         if r.returncode != 0:
             log(f'    could not move into place: {r.stderr.strip()}')
             rc = 4

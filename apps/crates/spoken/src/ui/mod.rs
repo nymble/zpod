@@ -28,6 +28,25 @@ impl Backend for Socket {
     }
 }
 
+/// Device test hook: only when `<state dir>/testhook` exists. A file
+/// `shot.req` holding a name makes the app save what it drew as
+/// `shots/<name>.png` (the SPI panel cannot be read back).
+fn test_hook(p: &Platform) {
+    let dir = crate::proto::state_dir();
+    if !dir.join("testhook").exists() {
+        return;
+    }
+    let req = dir.join("shot.req");
+    let Ok(name) = std::fs::read_to_string(&req) else { return };
+    let _ = std::fs::remove_file(&req);
+    let name: String = name.trim().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    if name.is_empty() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(dir.join("shots"));
+    let _ = zpod_hal::sim::write_png(&dir.join("shots").join(format!("{name}.png")), &p.fb);
+}
+
 pub fn run() -> i32 {
     let mut p = match Platform::open() {
         Ok(p) => p,
@@ -66,6 +85,7 @@ pub fn run() -> i32 {
             app.dirty = false;
         }
         p.flush();
+        test_hook(&p);
         let playing = app.st.state == "playing";
         let wait = if app.toast_left().is_some() || app.speed_overlay_left().is_some() {
             150

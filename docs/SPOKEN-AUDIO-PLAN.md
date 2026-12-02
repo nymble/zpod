@@ -483,7 +483,7 @@ M1 and M2 can overlap once the socket protocol is fixed.
 
 ## 8. Build status (branch `spoken-app`, 1 Dec 2026)
 
-M1-M3 built first pass, GUI first (no release, no image, not installed):
+M1-M3 built first pass, GUI first (no release, no image; installed and tested on a ZPOD, see 8.1):
 
 - `apps/crates/spoken` (`zpod-spoken`, bin `spoken`): background player
   (`spoken --daemon`: symphonia decode → mono → Sonic at speed → S16 → `aplay
@@ -505,6 +505,49 @@ M1-M3 built first pass, GUI first (no release, no image, not installed):
   `scripts/zpod-spoken-push.sh`.
 
 Not yet: tbase-spoken-model pin (position log in its StateRecord/HLC form,
-manifest parsing), M0 CPU numbers on hardware, Opus/2x tests, embedded
+manifest parsing), embedded
 chapters (M4B, ID3 CHAP), letter jump, recent searches, per-kind default
 speed setting, USB keyboard in search, "Get more", sync (M4).
+
+### 8.1 Device test, 1 Dec 2026 (Pi Zero W, image test8 v0.13.0, USB)
+
+Installed with `zpod-app-push.sh` (spoken 0.1.0) and six items pushed with
+`zpod-spoken-push.sh` (1.7 GB, free space 111 GiB of 118): Foundation and
+Empire (MP3 mono, 10 files), Trader to the Stars (MP3 mono, 27 files), Punic
+Nightmares (Opus mono 48 kHz, 3 chapters), Class Clown (MP3 stereo, spoken-word
+album, `resume` off), A People's History of Bisbee (AAC-LC stereo, 60 files,
+1.3 GB), X Minus One (MP3 16 kHz mono). Keys were injected through the real
+`zpod-buttons` evdev node; screens are the app's own framebuffer, saved by an
+opt-in test hook (only when `<state>/testhook` exists).
+
+Daemon CPU, % of one core (Pi Zero W, 12 s windows; `aplay` adds 1%, the UI
+under 0.5%):
+
+| item (format)                 | 1.0x | 1.5x | 2.0x |
+|-------------------------------|-----:|-----:|-----:|
+| Foundation (MP3 mono 44.1k)   |  6.4 | 13.6 | 18.8 |
+| Class Clown (MP3 stereo 44.1k)| 10.9 | 20.1 | 28.0 |
+| Bisbee (AAC-LC stereo 44.1k)  |  9.7 | 17.8 | 25.4 |
+| Punic (Opus mono 48k)         |  8.8 | 18.8 | 25.3 |
+| X Minus One (MP3 16k mono)    |  2.6 |  4.9 |  6.6 |
+
+Daemon RSS 3-4 MB. Worst case (stereo 2.0x) 28%: enough headroom, and no
+underruns in any run.
+
+Passed on the device: launch via the launcher; playback through aplay; MPD
+paused and its output disabled while playing, output re-enabled and left
+paused on pause (Digital mixer untouched at 80%); speed 1.0/1.5/2.0; skips;
+chapter jump; bookmark (and jump to it from the Bookmarks list); sleep timer
+(end of chapter stopped at the chapter end, 1 minute timer paused after 60 s
+and handed the DAC back); app stop/relaunch with the daemon still playing and
+the position, speed and bookmarks intact; daemon killed, UI restarted it and the
+place was kept (sleep timer is not persisted); Class Clown starts at 0 every
+time; Remove to trash as user `zpod` (`.trash/<date>/`, one `trashed` line in
+`local-changes.jsonl`, cancel leaves it alone), Empty trash (`trash_emptied`);
+rescan: a pushed item showed up on Home within seconds, with its cover.
+
+Fixed after the test: push script (openrsync has no `--chmod`; `/data/media/
+spoken` came out 0700 so the `zpod` user could not read it; now staged items
+are chmod/chown'd before the atomic move), AppleDouble `._*` files in the
+package, a list page left empty after its last book was removed ("Nothing
+here yet") now closes, the Storage screen title no longer truncates.
