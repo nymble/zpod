@@ -1,0 +1,28 @@
+# Copyright (C) 2026 Paul Lambert
+# SPDX-License-Identifier: GPL-3.0-or-later OR LicenseRef-Commercial
+[package]
+name = "zpod-spoken"
+description = "ZPOD spoken-word player: per-book resume, chapters, pitch-kept speed (Sonic), sleep timer, bookmarks, search, local library management"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "spoken"
+path = "src/main.rs"
+
+[dependencies]
+zpod-core.workspace = true
+zpod-ui.workspace = true
+zpod-hal.workspace = true
+zpod-mpd.workspace = true
+zpod-music-core.workspace = true
+embedded-graphics.workspace = true
+jpeg-decoder.workspace = true
+png.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json = "1"
+libsonic = "0.1.0"
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "pcm"] }
+symphonia-opus = "0.1.3"
