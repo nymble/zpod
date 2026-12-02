@@ -5,7 +5,7 @@ design only: nothing built, the attached ZPOD was not touched, no files on
 the NAS or the Trillium Base were moved or written.
 
 Paul (t223u): *"get me a spoken audio player ... use the large SSD to start
-an adjunct library ... work with the librarian on a checkout ... ways to
+an adjunct library ... work with the librarian on a checkout [since dropped: copies only, §3.9] ... ways to
 manage what we have stored locally, browse nicely, etc. in this small
 format. tbase has the console larger window view for reference ... librarian
 has structures and the data ... the player is best in class; review it for
@@ -157,9 +157,9 @@ settings sprawl, accidental scrubs with no undo.
  ┌───────────────┴── Trillium Base (Pi 5) ──┐      ┌── NAS (read-only) ──┐
  │ 1 TB SSD /data/tbase: adjunct library    │◄─────│ Media/Spoken (master)│
  │ tbase-music::spoken index, manifest v1   │      └──────────────────────┘
- │ sync hub: resume logs, checkouts         │      ┌── Mac mini ──────────┐
+ │ sync hub: resume logs, copy records      │      ┌── Mac mini ──────────┐
  │ console Spoken app (wide reference UI)   │◄────►│ Librarian: catalog,   │
- └──────────────────────────────────────────┘      │ sidecars, circulation │
+ └──────────────────────────────────────────┘      │ sidecars, copy register│
                                                    └──────────────────────┘
 ```
 
@@ -224,7 +224,7 @@ touched, so everything below survives updates and the Square-held fallback.
   state.log.jsonl     # append-only since the snapshot (one line per change)
   bookmarks.jsonl     # add/remove records (add-wins set with tombstones)
   settings.json       # skips, smart rewind, sleep default, gain, default speed per kind
-  local-changes.jsonl # removed / returned / trashed items, for T-Base to reconcile
+  local-changes.jsonl # trashed / trash-emptied items, for T-Base's sync (→ copy-register `remove`)
   index.json          # rebuildable cache of the on-device index
 ```
 
@@ -296,7 +296,7 @@ Record (pcore §6.3 plus T-Base's `ItemState`, so both merge):
 | **Speed** overlay | big `1.6x` while Up/Down are pressed; presets on OK: 0.8 1.0 1.2 1.4 1.6 1.8 2.0 2.5 3.0 |
 | **Sleep** overlay | Off · 10 · 15 · 30 · 45 · 60 min · End of chapter; last 30 s fades out; any button in the fade adds the same time again |
 | **Search** | text entry on top (zpod-ui `textentry`, unmasked, `abc/123` grid or a USB keyboard), results update after each character; scope chip (All / On this ZPOD / In progress); recent searches |
-| **On this ZPOD** | storage bar (Spoken · Music · Other · Free of 115 GiB); sort by size / last played / finished first; each row size + state (in progress / finished / not started / arriving 62 %); actions: Remove (to trash), Return (check in), Keep; bulk: *Remove finished*, *Empty trash*; "Arriving" section for copies in flight |
+| **On this ZPOD** | storage bar (Spoken · Music · Other · Free of 115 GiB); sort by size / last played / finished first; each row size + state (in progress / finished / not started / arriving 62 %); actions: Remove (to trash); bulk: *Remove finished*, *Empty trash*; "Arriving" section for copies in flight. These are plain local copies (no checkout/return) |
 | **Settings** | skip back/forward lengths, smart rewind on/off, default speed per kind (e.g. podcasts 1.4x), sleep default, spoken gain, "remove finished after N days" (off by default) |
 
 ### 3.7 Button map
@@ -336,7 +336,6 @@ Keep T-Base's layout and add only what the ZPOD flow needs:
   manifest.json                       the Pi's own copies (manifest v1)
   devices/<device>/manifest.json      (new) mirror of each ZPOD's manifest, as last synced
   devices/<device>/state.log.jsonl    (new) each device's resume log as received (hub input)
-  circulation.jsonl                   (new, or in the catalog; see §4) checkouts
 ```
 
 Catalog compatibility: every item folder is a byte-for-byte copy of the
@@ -347,52 +346,66 @@ ZPOD copies. The Librarian registers the SSD and each ZPOD as libraries
 library = the Librarian files more of `Audio Books/` (21 GB unfiled) into
 `Spoken/`, then T-Base pulls by genre/series as Paul asks.
 
-### 3.9 Checkout flow ("library circulation")
+### 3.9 Copy flow (copies, not checkouts)
+
+Decision (Paul, via the Librarian, 1 Dec 2026): there is **no checkout or
+return**. A spoken item on the pilab SSD or on a ZPOD is just a *copy*; a
+full-quality (original-profile) copy whose hash matches also counts toward
+redundant storage. The Librarian's copy register is
+`/Volumes/Media/_meta/catalog/copies/copies.jsonl` (schema
+`media-archive.copy/v0.1`, `~/music-catalog` e297062, `tools/copies.py
+record|verify|remove|list|redundancy|validate|holdings`), with
+`copies/holdings.tsv` giving each item's redundancy count. Records are keyed
+by (item_id, library, profile); the last line wins; state is
+present / stale / removed / failed. Only **present, original-profile** copies
+with a matching `sha256_of_files_tsv` count; `zpod-spoken-v1` transcodes never
+count. Nothing here reads or writes `circulation/` (dropped).
 
 ```text
- 1 choose   Paul picks items in the T-Base console (Spoken > select > "Send to ZPOD"),
+ 1 choose   Paul picks items in the T-Base console (Spoken > select > "Copy to ZPOD"),
             or on the ZPOD (Home > Get more, when on Wi-Fi: lists the T-Base library
-            through its /spoken API), or the Librarian on the Mac mini (CLI).
-            → a checkout record {checkout_id, item_id, device, profile, requested_at}
- 2 prepare  T-Base picks the source: SSD copy if present, else NAS (read-only);
-            converts if the device profile needs it (derived/zpod-spoken-v1).
- 3 transfer T-Base pushes over SSH as user `paul` (no sudo) with rsync --partial into
-            /data/media/spoken/.incoming/<item_id>/ (resumable; Wi-Fi 1-2 MB/s:
+            through its /spoken API), or from the Mac mini (push script).
+ 2 prepare  T-Base picks the source: SSD copy if present, else NAS (read-only).
+            Original files are preferred (they count toward redundancy); a
+            zpod-spoken-v1 transcode only when the Zero cannot decode the original.
+ 3 transfer T-Base pushes over SSH with rsync --partial into
+            /data/media/spoken/.incoming/<name>/ (resumable; Wi-Fi 1-2 MB/s:
             Altered Carbon 247 MB ≈ 2-4 min, all 28 filed items 6.9 GB ≈ 1-2 h);
-            verifies sha256 on the ZPOD, renames into place, writes the ZPOD
-            manifest entry, then `zpod-spoken rescan`.
+            verifies sha256 on the ZPOD against files.tsv, renames into place
+            (the player rescans by itself within 10 s); T-Base records the copy
+            (`copies.py record`, library zpod-spoken, profile original or
+            zpod-spoken-v1).
  4 listen   Offline on the ZPOD. Positions, bookmarks and finished go to the
-            device's own log.
- 5 sync     Whenever T-Base can reach the ZPOD (Wi-Fi at home, or a manual
-            "Sync now" on either side): pull the ZPOD's state log and
-            local-changes; merge last-write-wins per (user, item_id) with the
-            console's state; push the merged state back (/data/tbase/hub-state.json);
-            so "continue on the Pi where I stopped on the walk" works.
- 6 return   Finished or "Return" on the ZPOD (or the console): the ZPOD moves the
-            folder to /data/media/spoken/.trash/<date>/ at once (space is visible
-            immediately) and logs it; next sync T-Base updates the manifest, closes
-            the checkout, and empties the trash per policy; the Librarian receives
-            finished/bookmarks as annotation proposals (never raw positions).
+            device's own log (pos_ms stays device-local).
+ 5 sync     Whenever T-Base can reach the ZPOD: pull the state log and
+            local-changes.jsonl; merge last-write-wins (tbase-spoken-model
+            `sync::merge_lww`, HLC `wall_ms:counter:node`); push merged state back;
+            device proposals (bookmarks chapter-relative, finished, ratings; never
+            raw positions) go to the Librarian's proposals/spoken/ inbox.
+ 6 remove   "Remove from ZPOD" moves the folder to /data/media/spoken/.trash/<date>/
+            (space visible at once) and logs {op: trashed, item_id, library,
+            sha256_of_files_tsv} in local-changes.jsonl. The ZPOD never writes the
+            copy register: T-Base's sync turns the log line into a `remove` event.
 ```
 
 The ZPOD never needs NAS credentials; the NAS stays read-only for everyone
 except the Librarian's filing.
 
-Fallback while the T-Base contract is being built: a Mac-mini push script
-`scripts/zpod-spoken-push.sh <item folder…>` (like `zpod-books-push.sh`:
-dry run, sha256 verify, no overwrite) writes the same `.incoming` → rename
-layout and a minimal manifest entry, so the player can be tested on real
-items in week one.
+Fallback while T-Base's push is being built (built, M3):
+`scripts/zpod-spoken-push.sh <item folder…>` from the Mac mini (dry run,
+`.incoming` staging, sha256 verify against `files.tsv`, no overwrite, atomic
+rename, chown to the app user). It copies originals as they are and prints
+the copy-register line for T-Base to record; it does not write the register.
 
 ### 3.10 Who owns what
 
 | Area | Librarian (Mac mini, `~/music-catalog`) | T-Base (pilab, `nymble/trillium-base`) | ZPOD (`nymble/zpod`) |
 |---|---|---|---|
 | Master files, filing, sidecars (`item.yaml`, `files.tsv`, `probe.tsv`, `chapters.tsv`, covers, series/collections), kinds | **Owns** | reads | reads (copies) |
-| Library records (`libraries/*.yaml`), holdings, circulation history, annotation intake (bookmarks, finished, ratings) | **Owns** | reports | reports via T-Base |
+| Library records (`libraries/*.yaml`), copy register (`copies/copies.jsonl`, `holdings.tsv`, redundancy), annotation intake (bookmarks, finished, ratings) | **Owns** | reports | reports via T-Base |
 | Adjunct library on the 1 TB SSD, its manifest, pull/pin/evict | | **Owns** | |
 | Library index crate (`tbase-music::spoken` → pcore-index), `sort_key`, manifest v1 types | schema input | **Owns** (others pin) | pins |
-| Transfer to the ZPOD, transfer-time conversion, `/data/tbase/` on the ZPOD, sync hub, checkout execution, console UI | | **Owns** | provides `zpod-spoken` CLI + rules |
+| Transfer to the ZPOD, transfer-time conversion, `/data/tbase/` on the ZPOD, sync hub, recording copies in the register, console UI | | **Owns** | provides `zpod-spoken` CLI + rules |
 | On-device player (daemon, UI), Sonic integration for ARMv6, `zpod-dsp` (`flush_denormals`, `MpdExclusive`, `Stretcher` trait), `/data/media/spoken`, `/data/zpod/appdata/spoken`, device-side management and search | | pins `zpod-dsp` | **Owns** |
 | Wide reference UI | | **Owns** | follows its model |
 
@@ -404,9 +417,8 @@ items in week one.
 2. **Opus on the ZPOD**: native decode if M0 shows it fits at 2x, otherwise
    T-Base sends an MP3 copy for the ZPOD only (recommended rule; decide after
    M0).
-3. **Checkout authority**: the Librarian keeps the circulation record in the
-   catalog (who has what, since when) and T-Base executes and keeps live
-   state (recommended), or T-Base only.
+3. ~~Checkout authority~~ — decided: no checkouts; copies only, recorded by
+   T-Base in the Librarian's copy register (§3.9).
 4. **Device-side removal**: the ZPOD may remove items itself (to trash,
    reconciled at the next sync). Recommended yes.
 5. **Auto-remove finished** items after N days: off by default (recommended).
@@ -422,7 +434,7 @@ items in week one.
 
 See the report that accompanies this commit; summarised:
 
-- **Librarian:** circulation record format and home; register the SSD and
+- **Librarian:** copy register (done: `copies/copies.jsonl`); register the SSD and
   ZPOD as copy libraries; annotation proposals keyed by `item_id` for spoken;
   keep `probe.tsv` rate/channels; any M4B/HE-AAC sources Paul owns for test
   items; per-kind player defaults (`player.resume`, default speed); read
@@ -431,7 +443,7 @@ See the report that accompanies this commit; summarised:
   for `/data/tbase/` on the ZPOD; the push recipe (`.incoming` → rename,
   rsync `--partial`, `zpod-spoken rescan`); `derived/zpod-spoken-v1`;
   state-log merge and `hub-state.json`; a "Send to ZPOD"/"On ZPOD" view; an
-  API endpoint so the ZPOD can request a checkout; the `Stretcher` trait in
+  API endpoint so the ZPOD can request a copy; the `Stretcher` trait in
   `zpod-dsp` (Sonic default, their WSOLA as a second backend);
   whether `tbase-music::spoken::{model,store}` builds for ARMv6 musl.
 
@@ -444,13 +456,13 @@ See the report that accompanies this commit; summarised:
 | **M0** spikes | Static ARMv6 bench binary (Mac mini build): symphonia MP3 (44.1 mono/stereo, 16 kHz), AAC-LC, Opus (`opus-rs`) at 1x/2x/3x; Sonic at 1-3x; aplay pipe; RSS. Fixtures copied from `Spoken/` (Altered Carbon part, Bisbee track, Punic Nightmares episode, Pimsleur lesson). Render Sonic vs T-Base WSOLA samples on the Mac for a blind listen by Paul | 2-3 | **Go-ahead to run on the ZPOD**; Opus decision |
 | **M1** engine + daemon | `zpod-spokend`: decode, Sonic, upsample, aplay sink, MpdExclusive, chapter sources (tsv, per-file, ID3 CHAP, M4B with fixtures), item timeline, resume log + compaction, smart rewind, sleep, bookmarks, undo jump; socket + CLI; host tests + simulator | 4-5 | CPU/RSS within budget on the sim profile |
 | **M2** UI | Home, Now listening, Chapters, Bookmarks, Browse lists, Book page, speed and sleep overlays, Settings; simulator screenshots for Paul | 4-5 | Paul's review of screenshots and button map |
-| **M3** search + local management | in-memory index + search screen (textentry reuse), On this ZPOD (sizes, free space, trash, return, remove finished), `catalog.v1` spoken lines; `scripts/zpod-spoken-push.sh` fallback from the Mac mini | 3 | |
-| **M4** checkout + sync | receive path, read `/data/tbase/manifest.json`, `local-changes.jsonl`, state export/import with T-Base, "Get more" over the T-Base API | 3-4 (plus T-Base's side) | T-Base contract agreed |
+| **M3** search + local management | in-memory index + search screen (textentry reuse), On this ZPOD (sizes, free space, trash, remove finished), `catalog.v1` spoken lines; `scripts/zpod-spoken-push.sh` fallback from the Mac mini | 3 | |
+| **M4** copies + sync | receive path, read `/data/tbase/manifest.json`, `local-changes.jsonl`, state export/import with T-Base, "Get more" over the T-Base API | 3-4 (plus T-Base's side) | T-Base contract agreed |
 | **M5** image + hardware test | app + daemon in the Buildroot image (A/B update, Square-held fallback kept), TEST-BR-testN Spoken section, battery and CPU on device | 2 | **Release go-ahead** |
 | M6 later | trim silence, voice boost/compressor, per-kind speed defaults, listening history, AirPlay sink (with AIRPLAY-TX-PLAN) | 3-5 | |
 
 **Total to a first hardware-testable player (M0-M3 + push script): about
-13-16 working days; with checkout/sync and the image (M4-M5): about 18-22.**
+13-16 working days; with copies/sync and the image (M4-M5): about 18-22.**
 M1 and M2 can overlap once the socket protocol is fixed.
 
 ## 7. Risks
@@ -466,3 +478,33 @@ M1 and M2 can overlap once the socket protocol is fixed.
   `.incoming` staging.
 - exFAT name mapping on the SSD: transfers use the manifest's `files[].rel`,
   never re-derive names.
+
+---
+
+## 8. Build status (branch `spoken-app`, 1 Dec 2026)
+
+M1-M3 built first pass, GUI first (no release, no image, not installed):
+
+- `apps/crates/spoken` (`zpod-spoken`, bin `spoken`): background player
+  (`spoken --daemon`: symphonia decode → mono → Sonic at speed → S16 → `aplay
+  plughw:CARD=sndrpiaoidezpod`, MPD paused/output handed back, own gain, never
+  the `Digital` mixer), socket protocol + CLI (`spoken status|library|storage|
+  rescan|pause|toggle|stop|cmd '<json>'`), per-book resume (JSONL log +
+  snapshot in `/data/zpod/appdata/spoken`), chapters (chapters.tsv / files),
+  15/30 s skips, smart rewind, sleep timer with fade and end-of-chapter,
+  bookmarks, jump undo, finished, remove to trash, in-memory search, library
+  rescan on change. `player.resume` (auto = off for spoken-word albums) and
+  `player.default_speed` from item.yaml are honoured.
+- UI: Home (Continue card), Now listening, Chapters, Browse (Authors, Series,
+  Kinds, Narrators, Categories, Recently added, progress filters), item
+  lists with covers, Book page, Search (text-entry grid, live matches;
+  Triangle shows results), On this ZPOD (storage bar, remove finished, empty
+  trash), Bookmarks, Settings; speed overlay and toasts.
+- `apps/packages/spoken` (manifest, icon; Home menu after Music),
+  `apps/tools/spoken-sim.sh` + `tools/sim/spoken.txt` (headless screenshots),
+  `scripts/zpod-spoken-push.sh`.
+
+Not yet: tbase-spoken-model pin (position log in its StateRecord/HLC form,
+manifest parsing), M0 CPU numbers on hardware, Opus/2x tests, embedded
+chapters (M4B, ID3 CHAP), letter jump, recent searches, per-kind default
+speed setting, USB keyboard in search, "Get more", sync (M4).

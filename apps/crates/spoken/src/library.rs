@@ -61,6 +61,9 @@ pub struct Item {
     /// Resume where you stopped (false: always start at the beginning).
     /// `player.resume` in item.yaml; Librarian default: off for spoken-word albums.
     pub resume: bool,
+    /// `player.default_speed` in item.yaml (the item's own default).
+    #[serde(default)]
+    pub default_speed: Option<f32>,
 }
 
 impl Item {
@@ -258,10 +261,12 @@ pub fn load_item(root: &Path, dir: &Path, cache: &mut BTreeMap<String, u64>, pro
         bytes: dir_bytes(dir),
         ..Default::default()
     };
+    it.default_speed = y.str("player.default_speed").and_then(|v| v.parse::<f32>().ok()).filter(|v| (0.5..=3.0).contains(v));
     it.resume = match y.str("player.resume") {
         Some("off") | Some("false") | Some("no") => false,
-        Some(_) => true,
-        None => it.kind != "spoken-word-album",
+        Some("on") | Some("true") | Some("yes") => true,
+        // "auto" or missing: Librarian default, off for spoken-word albums
+        _ => it.kind != "spoken-word-album",
     };
     // cover
     for c in ["cover.jpg", "cover.jpeg", "folder.jpg", "cover.png", "folder.png"] {

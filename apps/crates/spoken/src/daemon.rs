@@ -265,13 +265,16 @@ impl Player {
         if start >= it.duration_ms {
             start = 0;
         }
-        self.speed = st.speed.unwrap_or(self.store.s.settings.default_speed).clamp(0.5, 3.0);
+        self.speed = st.speed.or(it.default_speed).unwrap_or(self.store.s.settings.default_speed).clamp(0.5, 3.0);
         let files = it.files.iter().map(|f| it.path(&self.root).join(&f.rel)).collect();
         let durs = it.files.iter().map(|f| f.dur_ms).collect();
         if play {
             self.mpd.acquire();
         }
         self.engine.send(Cmd::Load { files, durs, pos_ms: start, speed: self.speed, play });
+        // report the new place at once (the audio thread catches up)
+        self.engine.shared.pos_ms.store(start, Ordering::Relaxed);
+        self.engine.shared.ended.store(false, Ordering::Relaxed);
         self.cur = Some(i);
         self.pos = start;
         self.playing = play;
@@ -331,6 +334,8 @@ impl Player {
         }
         self.pos = to;
         self.engine.send(Cmd::Seek(to));
+        // the audio thread updates it too; until then report the target
+        self.engine.shared.pos_ms.store(to, Ordering::Relaxed);
         self.save();
     }
 
@@ -422,6 +427,7 @@ impl Player {
                         let from = self.pos;
                         self.pos = p;
                         self.engine.send(Cmd::Seek(p));
+                        self.engine.shared.pos_ms.store(p, Ordering::Relaxed);
                         self.back_to = Some((from, Instant::now()));
                         self.save();
                     }
@@ -529,7 +535,9 @@ impl Player {
                 let _ = std::fs::remove_dir(parent);
             }
         }
-        self.local_change(json!({"op": "trashed", "item_id": it.id, "dir": it.dir, "trash": dst.strip_prefix(&self.root).map(|p| p.to_string_lossy().to_string()).unwrap_or_default(), "bytes": it.bytes}));
+        // for T-Base's sync: it turns this into a copy-register `remove`
+        let files_tsv_sha = std::fs::read_to_string(dst.join("item.yaml")).ok().and_then(|t| crate::meta::parse_yaml(&t).str("sha256_of_files_tsv").map(String::from)).unwrap_or_default();
+        self.local_change(json!({"op": "trashed", "item_id": it.id, "library": "zpod-spoken", "sha256_of_files_tsv": files_tsv_sha, "dir": it.dir, "trash": dst.strip_prefix(&self.root).map(|p| p.to_string_lossy().to_string()).unwrap_or_default(), "bytes": it.bytes}));
         self.rescan();
         json!({"ok": true})
     }
@@ -704,7 +712,7 @@ fn serve(stream: UnixStream, p: &Arc<Mutex<Player>>) {
     let mut line = String::new();
     while r.read_line(&mut line).map(|n| n > 0).unwrap_or(false) {
         let reply = match serde_json::from_str::<Req>(line.trim()) {
-            Ok(req) => p.lock().unwrap().handle(req),
+            Ok(req) => p.lock().unwrap_or_else(|e| e.into_inner()).handle(req),
             Err(e) => json!({"ok": false, "error": format!("bad request: {e}")}),
         };
         if writeln!(w, "{reply}").is_err() {
@@ -732,6 +740,8 @@ pub fn run() -> i32 {
             return 1;
         }
     };
+    use std::os::unix::fs::MetadataExt;
+    let sock_ino = std::fs::metadata(&sock).map(|m| m.ino()).unwrap_or(0);
     // SAFETY: async-signal-safe handler that only stores an atomic.
     unsafe {
         libc::signal(libc::SIGTERM, on_signal as extern "C" fn(libc::c_int) as usize);
@@ -753,12 +763,15 @@ pub fn run() -> i32 {
     loop {
         std::thread::sleep(Duration::from_millis(200));
         if STOP.load(Ordering::SeqCst) {
-            p.lock().unwrap().shutdown();
-            let _ = std::fs::remove_file(&sock);
+            p.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
+            // only our own socket (a newer player may have bound the path)
+            if std::fs::metadata(&sock).map(|m| m.ino()).unwrap_or(0) == sock_ino {
+                let _ = std::fs::remove_file(&sock);
+            }
             eprintln!("spoken: player stopped");
             return 0;
         }
-        p.lock().unwrap().tick();
+        p.lock().unwrap_or_else(|e| e.into_inner()).tick();
     }
 }
 
@@ -824,7 +837,7 @@ mod tests {
         assert!(p.store.item("b1").finished);
         // play again starts over and clears finished
         p.handle(Req::Play { item_id: "b1".into(), pos_ms: None });
-        assert!(p.status().pos_ms < 1000);
+        assert_eq!(p.pos, 0, "starts over");
         assert!(!p.store.item("b1").finished);
         p.handle(Req::Pause);
         // bookmark
